@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -178,15 +178,29 @@ public class RemoteControllerWebSocket extends RemoteController implements Liste
 
         this.samsungTvAppWatchService = new SamsungTvAppWatchService(host, this);
 
-        SslContextFactory sslContextFactory = new SslContextFactory.Client( /* trustall= */ true);
-        /* remove extra filters added by jetty on cipher suites */
-        sslContextFactory.setExcludeCipherSuites();
-        client = webSocketFactory.createWebSocketClient("samsungtv", sslContextFactory);
-        client.addLifeCycleListener(this);
+        client = callback.getLegacyCipherSuites()
+                ? webSocketFactory.createWebSocketClient("samsungtv", legacyCipherSuiteFactory())
+                : webSocketFactory.createWebSocketClient("samsungtv");
+        client.addEventListener(this);
 
         webSocketRemote = new WebSocketRemote(this);
         webSocketArt = new WebSocketArt(this);
         webSocketV2 = new WebSocketV2(this);
+    }
+
+    private static SslContextFactory.Client legacyCipherSuiteFactory() {
+        SslContextFactory.Client sslContextFactory = new SslContextFactory.Client( /* trustall= */ true);
+        sslContextFactory.setExcludeCipherSuites();
+        return sslContextFactory;
+    }
+
+    /**
+     * Ping all websockets, so sessions left half-open by a TV restart are detected and reconnected
+     */
+    public void ping() {
+        webSocketRemote.ping();
+        webSocketArt.ping();
+        webSocketV2.ping();
     }
 
     public boolean isConnected() {
@@ -203,7 +217,6 @@ public class RemoteControllerWebSocket extends RemoteController implements Liste
             logger.debug("{}: RemoteControllerWebSocket start Client", host);
             try {
                 client.start();
-                client.setMaxBinaryMessageBufferSize(1024 * 1024);
                 // websocket connect will be done in lifetime handler
                 return;
             } catch (Exception e) {
@@ -228,8 +241,8 @@ public class RemoteControllerWebSocket extends RemoteController implements Liste
         String encodedAppName = Utils.b64encode(appName);
 
         String protocol = PROTOCOL_SECUREWEBSOCKET.equals(callback.handler.configuration.getProtocol()) ? "wss" : "ws";
+        String token = callback.handler.configuration.getWebsocketToken();
         try {
-            String token = callback.handler.configuration.getWebsocketToken();
             if ("wss".equals(protocol) && token.isBlank()) {
                 logger.warn(
                         "{}: WebSocketRemote connecting without Token, please accept the connection on the TV within 30 seconds",
@@ -242,13 +255,15 @@ public class RemoteControllerWebSocket extends RemoteController implements Liste
         }
 
         try {
-            webSocketArt.connect(new URI(protocol, null, host, port, WS_ENDPOINT_ART, "name=" + encodedAppName, null));
+            webSocketArt.connect(new URI(protocol, null, host, port, WS_ENDPOINT_ART,
+                    "name=" + encodedAppName + (token.isBlank() ? "" : "&token=" + token), null));
         } catch (RemoteControllerException | URISyntaxException e) {
             logResult("Problem connecting to artmode websocket", e);
         }
 
         try {
-            webSocketV2.connect(new URI(protocol, null, host, port, WS_ENDPOINT_V2, "name=" + encodedAppName, null));
+            webSocketV2.connect(new URI(protocol, null, host, port, WS_ENDPOINT_V2,
+                    "name=" + encodedAppName + (token.isBlank() ? "" : "&token=" + token), null));
         } catch (RemoteControllerException | URISyntaxException e) {
             logResult("Problem connecting to V2 websocket", e);
         }
@@ -293,8 +308,8 @@ public class RemoteControllerWebSocket extends RemoteController implements Liste
             return;
         }
         previousUpdateCurrentApp = Instant.now();
-        if (webSocketV2.isNotConnected()) {
-            logger.warn("{}: Cannot retrieve current app webSocketV2 is not connected", host);
+        if (!webSocketV2.isConnected()) {
+            logger.debug("{}: Cannot retrieve current app webSocketV2 is not connected", host);
             return;
         }
         // if noapps by this point, start file app service

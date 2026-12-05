@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -46,6 +46,7 @@ import org.openhab.core.config.discovery.DiscoveryResult;
 import org.openhab.core.config.discovery.DiscoveryService;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.ThingUID;
+import org.openhab.core.util.SameThreadExecutorService;
 
 /**
  * Unit tests for {@link ThingDiscoveryService}.
@@ -65,7 +66,7 @@ class ThingDiscoveryServiceTest {
 
     @BeforeEach
     void beforeEach() {
-        fixture = new ThingDiscoveryService();
+        fixture = new ThingDiscoveryService(new SameThreadExecutorService());
         fixture.addDiscoveryListener(discoveryListener);
         fixture.setThingHandler(bridgeHandler);
     }
@@ -263,11 +264,13 @@ class ThingDiscoveryServiceTest {
         device.deviceModel = "invalid";
         assertNull(fixture.getThingTypeUID(device));
 
-        // just two spot checks
+        // just a few spot checks
         device.deviceModel = "BBL";
         assertThat(fixture.getThingTypeUID(device), is(BoschSHCBindingConstants.THING_TYPE_SHUTTER_CONTROL));
         device.deviceModel = "TWINGUARD";
         assertThat(fixture.getThingTypeUID(device), is(BoschSHCBindingConstants.THING_TYPE_TWINGUARD));
+        device.deviceModel = "PLUG_COMPACT_DUAL";
+        assertThat(fixture.getThingTypeUID(device), is(BoschSHCBindingConstants.THING_TYPE_SMART_PLUG_COMPACT_MATTER));
     }
 
     @Test

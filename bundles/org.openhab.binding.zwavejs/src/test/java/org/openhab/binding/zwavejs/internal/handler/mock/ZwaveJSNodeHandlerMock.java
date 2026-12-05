@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -17,7 +17,9 @@ import static org.mockito.Mockito.*;
 import static org.openhab.binding.zwavejs.internal.BindingConstants.*;
 
 import java.io.IOException;
+import java.util.Map;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
@@ -27,17 +29,18 @@ import org.mockito.invocation.InvocationOnMock;
 import org.openhab.binding.zwavejs.internal.BindingConstants;
 import org.openhab.binding.zwavejs.internal.DataUtil;
 import org.openhab.binding.zwavejs.internal.api.dto.messages.ResultMessage;
+import org.openhab.binding.zwavejs.internal.config.ZwaveJSChannelConfiguration;
 import org.openhab.binding.zwavejs.internal.handler.ZwaveJSNodeHandler;
 import org.openhab.binding.zwavejs.internal.type.ZwaveJSChannelTypeProvider;
 import org.openhab.binding.zwavejs.internal.type.ZwaveJSConfigDescriptionProvider;
 import org.openhab.binding.zwavejs.internal.type.ZwaveJSConfigDescriptionProviderImpl;
 import org.openhab.binding.zwavejs.internal.type.ZwaveJSTypeGenerator;
 import org.openhab.binding.zwavejs.internal.type.ZwaveJSTypeGeneratorImpl;
+import org.openhab.binding.zwavejs.internal.type.capabilities.RollerShutterCapability;
 import org.openhab.core.config.core.Configuration;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
-import org.openhab.core.thing.ThingRegistry;
 import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingUID;
 import org.openhab.core.thing.binding.ThingHandlerCallback;
@@ -88,19 +91,22 @@ public class ZwaveJSNodeHandlerMock extends ZwaveJSNodeHandler {
 
     public static ZwaveJSNodeHandlerMock createAndInitHandler(final ThingHandlerCallback callback, final Thing thing,
             final String filename, boolean configAsChannel) {
+        ZwaveJSNodeHandlerMock handler = createHandler(callback, thing, filename, configAsChannel);
+        handler.initialize();
+        return handler;
+    }
+
+    public static ZwaveJSNodeHandlerMock createHandler(final ThingHandlerCallback callback, final Thing thing,
+            final String filename, boolean configAsChannel) {
         ZwaveJSChannelTypeProvider channelTypeProvider = new ZwaveJSChannelTypeInMemmoryProvider();
         ZwaveJSConfigDescriptionProvider configDescriptionProvider = new ZwaveJSConfigDescriptionProviderImpl();
-        ThingRegistry thingRegistry = mock(ThingRegistry.class);
-        when(thingRegistry.get(any())).thenReturn(thing);
         ZwaveJSTypeGenerator typeGenerator = new ZwaveJSTypeGeneratorImpl(channelTypeProvider,
-                configDescriptionProvider, thingRegistry);
+                configDescriptionProvider);
 
         final ZwaveJSNodeHandlerMock handler = spy(
                 new ZwaveJSNodeHandlerMock(thing, typeGenerator, filename, configAsChannel));
 
         handler.setCallback(callback);
-        handler.initialize();
-
         return handler;
     }
 
@@ -119,6 +125,15 @@ public class ZwaveJSNodeHandlerMock extends ZwaveJSNodeHandler {
             ((Runnable) invocation.getArguments()[0]).run();
             return null;
         }).when(executorService).execute(any(Runnable.class));
+
+        doAnswer((InvocationOnMock invocation) -> {
+            ((Runnable) invocation.getArguments()[0]).run();
+            return mock(ScheduledFuture.class);
+        }).when(executorService).schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));
+    }
+
+    public void setExecutorService(ScheduledExecutorService executorService) {
+        this.executorService = executorService;
     }
 
     public boolean isLinked(ChannelUID channelUID) {
@@ -157,5 +172,22 @@ public class ZwaveJSNodeHandlerMock extends ZwaveJSNodeHandler {
         when(bridge.getConfiguration()).thenReturn(createBridgeConfig(configAsChannel));
         when(handler.getThing()).thenReturn(bridge);
         return bridge;
+    }
+
+    // Expose rollerShutterCapabilities for testing
+    public Map<Integer, RollerShutterCapability> getRollerShutterCapabilities() {
+        return this.rollerShutterCapabilities;
+    }
+
+    // Set inversion for a specific RollerShutterCapability
+    public void setRollerShutterInversion(RollerShutterCapability capability, boolean isUpDownInverted) {
+        // Find the channel config for the roller shutter channel and set inverted
+        this.thing.getChannels().stream().filter(c -> c.getUID().getId().equals(capability.rollerShutterChannelId))
+                .findFirst().ifPresent(channel -> {
+                    ZwaveJSChannelConfiguration config = channel.getConfiguration()
+                            .as(ZwaveJSChannelConfiguration.class);
+                    config.isUpDownInverted = isUpDownInverted;
+                    doReturn(config).when(this).getChannelConfiguration(channel);
+                });
     }
 }

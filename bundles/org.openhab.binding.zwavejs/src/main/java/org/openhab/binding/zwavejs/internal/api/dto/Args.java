@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -18,10 +18,22 @@ package org.openhab.binding.zwavejs.internal.api.dto;
 public class Args {
     public String commandClassName;
     public int commandClass;
-    public String property;
+    public Object property;
     public int endpoint;
     public Object newValue;
     public Object prevValue;
+    /**
+     * See {@link org.openhab.binding.zwavejs.internal.handler.ZwaveJSBridgeHandler#normalizeValueNotification}.
+     */
+    public Object value;
     public String propertyName;
     public Object propertyKey;
+    public String propertyKeyName;
+    public Metadata metadata;
+
+    public int event;
+    public int type;
+    public String label;
+    public String eventLabel;
+    public Object parameters;
 }

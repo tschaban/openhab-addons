@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -55,6 +55,18 @@ public class BindingConstants {
     public static final String CONFIG_CHANNEL_INVERTED = "inverted";
     public static final String CONFIG_CHANNEL_FACTOR = "factor";
 
+    // List of static statistics channels
+    public static final String CHANNEL_GROUP_STATISTICS = "statistics";
+    public static final String CHANNEL_STATISTICS_LAST_SEEN = "last-seen";
+    public static final String CHANNEL_STATISTICS_LAST_AWAKE = "last-awake";
+    public static final String CHANNEL_STATISTICS_COMMANDS_TX = "commands-tx";
+    public static final String CHANNEL_STATISTICS_COMMANDS_RX = "commands-rx";
+    public static final String CHANNEL_STATISTICS_COMMANDS_DROPPED_TX = "commands-dropped-tx";
+    public static final String CHANNEL_STATISTICS_COMMANDS_DROPPED_RX = "commands-dropped-rx";
+    public static final String CHANNEL_STATISTICS_TIMEOUT_RESPONSE = "timeout-response";
+    public static final String CHANNEL_STATISTICS_RTT = "rtt";
+    public static final String CHANNEL_STATISTICS_RSSI = "rssi";
+
     // List of all Thing Properties
     public static final String PROPERTY_HOME_ID = "homeId";
     public static final String PROPERTY_DRIVER_VERSION = "driverVersion";
@@ -86,4 +98,14 @@ public class BindingConstants {
     public static final String HEX = "hex";
     public static final String COLOR_TEMP_CHANNEL_COMMAND_CLASS_NAME = "Color Switch";
     public static final String COLOR_TEMP_CHANNEL_PROPERTY_NAME = "colorTemperature";
+
+    public static final String VIRTUAL_COMMAND_CLASS_ROLLERSHUTTER = "rollershutter";
+    public static final String VIRTUAL_ROLLERSHUTTER_PROPERTY = "virtual";
+    public static final String VIRTUAL_ROLLERSHUTTER_CHANNEL_ID = String.format("%s-%s",
+            VIRTUAL_COMMAND_CLASS_ROLLERSHUTTER, VIRTUAL_ROLLERSHUTTER_PROPERTY);
+
+    public static final String VIRTUAL_COMMAND_CLASS_NOTIFICATION = "notification";
+    public static final String VIRTUAL_NOTIFICATION_PROPERTY = "virtual";
+    public static final String VIRTUAL_NOTIFICATION_CHANNEL_ID = String.format("%s-%s",
+            VIRTUAL_COMMAND_CLASS_NOTIFICATION, VIRTUAL_NOTIFICATION_PROPERTY);
 }

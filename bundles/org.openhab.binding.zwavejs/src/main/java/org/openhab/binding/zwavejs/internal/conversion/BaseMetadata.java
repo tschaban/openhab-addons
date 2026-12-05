@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -18,7 +18,9 @@ import static org.openhab.binding.zwavejs.internal.CommandClassConstants.*;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Matcher;
@@ -61,20 +63,36 @@ public abstract class BaseMetadata {
 
     private Logger logger = LoggerFactory.getLogger(BaseMetadata.class);
     private static final String DEFAULT_LABEL = "Unknown Label";
-    private static final Map<String, String> UNIT_REPLACEMENTS = Map.of("lux", "lx", //
-            "Lux", "lx", //
-            "KwH", "kWh", //
-            "minutes", "min", //
-            "Minutes", "min", //
-            "seconds", "s", //
-            "Seconds", "s", //
-            "°(C/F)", "", // special case where Zwave JS sends °F/C as unit, but is actually dimensionless
-            "°F/C", "", // special case where Zwave JS sends °F/C as unit, but is actually dimensionless
-            "%rH", "%"); // Z-Wave JS uses %rH to represent relative humidity, but openHAB expects the standard % unit.
+    private static final Map<String, String> UNIT_REPLACEMENTS = Map.ofEntries(Map.entry("lux", "lx"), //
+            Map.entry("Lux", "lx"), //
+            Map.entry("KwH", "kWh"), //
+            Map.entry("hours", "h"), //
+            Map.entry("Hours", "h"), //
+            Map.entry("minutes", "min"), //
+            Map.entry("Minutes", "min"), //
+            Map.entry("seconds", "s"), //
+            Map.entry("Seconds", "s"), //
+            Map.entry("kVar", "kvar"), //
+            Map.entry("kVarh", "kvarh"), //
+            Map.entry("fahrenheit", "°F"), //
+            Map.entry("min/sec", ""), // special case ZUI sends min/sec as unit, but is actually dimensionless
+            Map.entry("°(C/F)", ""), // special case where Zwave JS sends °F/C as unit, but is actually dimensionless
+            Map.entry("°F/C", ""), // special case where Zwave JS sends °F/C as unit, but is actually dimensionless
+            Map.entry("°C/F", ""), // special case where Zwave JS sends °C/F as unit, but is actually dimensionless
+            Map.entry("oC", "°C"), //
+            Map.entry("%rH", "%") // ZUI uses %rH for relative humidity, but openHAB expects the % unit.
+    );
 
-    private static final Map<String, String> CHANNEL_ID_PROPERTY_NAME_REPLACEMENTS = Map.of("currentValue", "value", //
-            "targetValue", "value", "currentColor", "color", "targetColor", "color", //
-            "targetMode", "mode", "currentMode", "mode"); //
+    private static final Map<String, String> CHANNEL_ID_PROPERTY_NAME_REPLACEMENTS;
+    static {
+        CHANNEL_ID_PROPERTY_NAME_REPLACEMENTS = new LinkedHashMap<>();
+        CHANNEL_ID_PROPERTY_NAME_REPLACEMENTS.put("currentValue", "value");
+        CHANNEL_ID_PROPERTY_NAME_REPLACEMENTS.put("targetValue", "value");
+        CHANNEL_ID_PROPERTY_NAME_REPLACEMENTS.put("currentColor", "color");
+        CHANNEL_ID_PROPERTY_NAME_REPLACEMENTS.put("targetColor", "color");
+        CHANNEL_ID_PROPERTY_NAME_REPLACEMENTS.put("currentMode", "mode");
+        CHANNEL_ID_PROPERTY_NAME_REPLACEMENTS.put("targetMode", "mode");
+    }
     private static final List<Integer> COMMAND_CLASSES_ADVANCED = List.of(44, 117);
     private static final List<Integer> SWITCH_STATES_OFF_CLOSED = List.of(-1, 0, 23);
 
@@ -112,6 +130,7 @@ public abstract class BaseMetadata {
         this.min = value.metadata.min;
         this.max = value.metadata.max;
         this.id = generateChannelId(value);
+        this.value = value.value;
 
         this.label = normalizeLabel(value.metadata.label, value.endpoint, value.propertyName);
         this.description = value.metadata.description != null ? value.metadata.description : null;
@@ -119,12 +138,11 @@ public abstract class BaseMetadata {
         this.factor = determineFactor(value.metadata.unit);
         this.unit = UnitUtils.parseUnit(this.unitSymbol);
         this.itemType = itemTypeFromMetadata(value.metadata.type, value.value, value.commandClass,
-                value.metadata.states);
+                value.metadata.states, value.property, value.propertyKey);
         if (unitSymbol != null && unit == null) {
             logger.warn("Node {}, unable to parse unitSymbol '{}', please file a bug report", nodeId, unitSymbol);
         }
         this.optionList = value.metadata.states;
-        this.value = value.value;
         this.isAdvanced = isAdvanced(value.commandClass, value.propertyName, value.propertyKey);
 
         if (writable) {
@@ -148,6 +166,29 @@ public abstract class BaseMetadata {
         this.itemType = CoreItemFactory.STRING;
         this.isAdvanced = false;
         this.factor = 1.0;
+    }
+
+    /**
+     * Determines if the given property name is either the first occurrence of its mapped value
+     * in the {@code CHANNEL_ID_PROPERTY_NAME_REPLACEMENTS} map or if it is not mapped at all.
+     *
+     * @param propertyName the name of the property to check; may be {@code null}.
+     * @return {@code true} if the property name is the first occurrence of its mapped value,
+     *         not mapped, or {@code null}; {@code false} otherwise.
+     */
+    public static boolean isFirstOrNotMapped(@Nullable String propertyName) {
+        if (propertyName == null || propertyName.contains("unknown")) {
+            return true;
+        }
+        String value = CHANNEL_ID_PROPERTY_NAME_REPLACEMENTS.get(propertyName);
+        if (value == null) {
+            return true;
+        }
+        // Find the first key with this value
+        // Find all keys with the same value, preserving insertion order
+        String firstKey = CHANNEL_ID_PROPERTY_NAME_REPLACEMENTS.entrySet().stream()
+                .filter(e -> Objects.equals(e.getValue(), value)).map(Map.Entry::getKey).findFirst().orElse(null);
+        return Objects.equals(firstKey, propertyName);
     }
 
     /*
@@ -234,7 +275,8 @@ public abstract class BaseMetadata {
         if (input instanceof Number numberInput) {
             return "-" + numberInput.toString();
         } else if (input instanceof String strInput) {
-            return "-" + strInput.trim().toLowerCase().replaceAll(" ", "-").replaceAll("[^a-zA-Z0-9\\-]", "");
+            return "-"
+                    + strInput.trim().toLowerCase(Locale.ROOT).replaceAll(" ", "-").replaceAll("[^a-zA-Z0-9\\-]", "");
         }
         return "";
     }
@@ -308,11 +350,28 @@ public abstract class BaseMetadata {
                 return handleSwitchType(value, inverted);
             case CoreItemFactory.COLOR:
                 return handleColorType(value);
+            case CoreItemFactory.ROLLERSHUTTER:
+                return handleRollershutterType(value, inverted);
             case CoreItemFactory.STRING:
                 return StringType.valueOf(Objects.requireNonNull(value).toString());
             default:
                 logger.warn("Node {}, unexpected item type: {}, please file a bug report", nodeId, itemType);
                 return UnDefType.UNDEF;
+        }
+    }
+
+    private @Nullable State handleRollershutterType(Object value, boolean inverted) {
+        if (value instanceof Number numberValue) {
+            try {
+                return new PercentType(inverted ? 100 - numberValue.intValue() : numberValue.intValue());
+            } catch (IllegalArgumentException e) {
+                logger.warn("Node {}, invalid PercentType value provided: {}", nodeId, numberValue);
+                return UnDefType.UNDEF;
+            }
+        } else {
+            logger.warn("Node {}, unexpected value type for rollershutter: {}, please file a bug report", nodeId,
+                    value.getClass().getName());
+            return UnDefType.UNDEF;
         }
     }
 
@@ -393,11 +452,26 @@ public abstract class BaseMetadata {
                 return ColorUtil.xyToHsb(ColorUtil.kelvinToXY(2500 + (4000 * cold / 255)));
             }
             return UnDefType.UNDEF;
+        } else if (value instanceof Map<?, ?> map && isPartialRgbColorMap(map)) {
+            logger.debug("Node {}, channel {}, incomplete RGB color value", nodeId, id);
+            return UnDefType.UNDEF;
         } else {
-            logger.warn("Node {}, unexpected value type for color: {}, please file a bug report", nodeId,
-                    value.getClass().getName());
+            logger.warn("Node {}, channel {}, unexpected value type for color: {}, please file a bug report", nodeId,
+                    id, value.getClass().getName());
             return UnDefType.UNDEF;
         }
+    }
+
+    private boolean isPartialRgbColorMap(Map<?, ?> map) {
+        List<String> components = List.of(RED, GREEN, BLUE);
+        return components.stream().anyMatch(map::containsKey)
+                && components.stream().filter(map::containsKey).allMatch(component -> {
+                    if (map.get(component) instanceof Number number) {
+                        double value = number.doubleValue();
+                        return value >= 0 && value <= 255 && value == Math.rint(value);
+                    }
+                    return false;
+                });
     }
 
     /*
@@ -414,12 +488,16 @@ public abstract class BaseMetadata {
      * @return The corrected metadata type.
      */
     protected MetadataType correctedType(MetadataType type, @Nullable Object value, int commandClass,
-            @Nullable Map<String, String> optionList) {
+            @Nullable Map<String, String> optionList, @Nullable Object property, @Nullable Object propertyKey) {
+        // Aggregate color values are typed "any"; when null, the type can't be inferred from the value
+        if (type == MetadataType.ANY && commandClass == COMMAND_CLASS_SWITCH_COLOR && propertyKey == null
+                && ("currentColor".equals(property) || "targetColor".equals(property))) {
+            return MetadataType.COLOR;
+        }
+
         switch (type) {
             case ANY:
                 return determineTypeFromValue(value, commandClass);
-            case DURATION:
-                return MetadataType.NUMBER;
             case NUMBER:
                 if (COMMAND_CLASS_ALARM == commandClass && optionList != null && optionList.size() == 2) {
                     return MetadataType.BOOLEAN;
@@ -480,11 +558,17 @@ public abstract class BaseMetadata {
     }
 
     protected String itemTypeFromMetadata(MetadataType type, @Nullable Object value, int commandClass,
-            @Nullable Map<String, String> optionList) {
-        type = correctedType(type, value, commandClass, optionList);
+            @Nullable Map<String, String> optionList, @Nullable Object property, @Nullable Object propertyKey) {
+        type = correctedType(type, value, commandClass, optionList, property, propertyKey);
 
         switch (type) {
+            case DURATION:
+            case TIMEOUT:
+                return CoreItemFactory.NUMBER + ":Time";
             case NUMBER:
+                if (VIRTUAL_COMMAND_CLASS_ROLLERSHUTTER.equals(commandClassName)) {
+                    return CoreItemFactory.ROLLERSHUTTER;
+                }
                 Unit<?> unit = this.unit;
                 if (unit != null) {
                     String dimension = UnitUtils.getDimensionName(unit);
@@ -495,7 +579,6 @@ public abstract class BaseMetadata {
                     }
                     return CoreItemFactory.NUMBER + ":" + dimension;
                 }
-
                 return CoreItemFactory.NUMBER;
             case BOOLEAN:
                 // switch (or contact ?)
@@ -534,6 +617,9 @@ public abstract class BaseMetadata {
                 pattern = "%1d %%";
                 break;
             case CoreItemFactory.COLOR:
+                break;
+            case CoreItemFactory.ROLLERSHUTTER:
+                pattern = "%1d %%";
                 break;
             case CoreItemFactory.STRING:
             case CoreItemFactory.SWITCH:

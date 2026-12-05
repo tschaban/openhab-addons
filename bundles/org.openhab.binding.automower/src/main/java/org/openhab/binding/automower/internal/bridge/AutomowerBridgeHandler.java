@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,12 +14,14 @@ package org.openhab.binding.automower.internal.bridge;
 
 import static org.openhab.binding.automower.internal.AutomowerBindingConstants.THING_TYPE_BRIDGE;
 
+import java.io.IOException;
 import java.net.URI;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -27,13 +29,18 @@ import java.util.concurrent.TimeUnit;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.eclipse.jetty.client.HttpClient;
+import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.client.ClientUpgradeRequest;
 import org.eclipse.jetty.websocket.client.WebSocketClient;
-import org.eclipse.jetty.websocket.common.WebSocketSession;
+import org.openhab.binding.automower.internal.rest.api.automowerconnect.dto.Capabilities;
 import org.openhab.binding.automower.internal.rest.api.automowerconnect.dto.Mower;
 import org.openhab.binding.automower.internal.rest.api.automowerconnect.dto.MowerListResult;
+import org.openhab.binding.automower.internal.rest.api.automowerconnect.dto.StayOutZone;
+import org.openhab.binding.automower.internal.rest.api.automowerconnect.dto.StayOutZones;
 import org.openhab.binding.automower.internal.rest.exceptions.AutomowerCommunicationException;
 import org.openhab.binding.automower.internal.things.AutomowerHandler;
+import org.openhab.binding.automower.internal.things.AutomowerStayoutZoneHandler;
+import org.openhab.binding.automower.internal.things.AutomowerWorkAreaHandler;
 import org.openhab.core.auth.client.oauth2.OAuthClientService;
 import org.openhab.core.auth.client.oauth2.OAuthFactory;
 import org.openhab.core.thing.Bridge;
@@ -51,6 +58,7 @@ import org.slf4j.LoggerFactory;
  * sent to one of the channels.
  *
  * @author Markus Pfleger - Initial contribution
+ * @author MikeTheTux - API Extension, WSS Support, Refactoring
  */
 @NonNullByDefault
 public class AutomowerBridgeHandler extends BaseBridgeHandler {
@@ -62,7 +70,7 @@ public class AutomowerBridgeHandler extends BaseBridgeHandler {
     private static final long DEFAULT_POLLING_INTERVAL_S = TimeUnit.HOURS.toSeconds(1);
 
     private final OAuthFactory oAuthFactory;
-    private @Nullable WebSocketSession webSocketSession;
+    private @Nullable Session webSocketSession;
 
     private @Nullable OAuthClientService oAuthService;
     private @Nullable ScheduledFuture<?> automowerBridgePollingJob;
@@ -71,6 +79,9 @@ public class AutomowerBridgeHandler extends BaseBridgeHandler {
     private final WebSocketClient webSocketClient;
     private boolean closing;
     private Map<String, AutomowerHandler> automowerHandlers = new HashMap<>();
+    private Map<String, AutomowerStayoutZoneHandler> automowerStayoutZoneHandlers = new HashMap<>();
+    private Map<String, String> zoneId2mowerid = new HashMap<>();
+    private Map<String, AutomowerWorkAreaHandler> automowerWorkAreaHandlers = new HashMap<>();
 
     public AutomowerBridgeHandler(Bridge bridge, OAuthFactory oAuthFactory, HttpClient httpClient,
             WebSocketClient webSocketClient) {
@@ -90,6 +101,50 @@ public class AutomowerBridgeHandler extends BaseBridgeHandler {
         logger.trace("Unregistered AutomowerHandler for mower with ID: {}", mowerId);
     }
 
+    public @Nullable AutomowerHandler getAutomowerHandlerByMowerId(@Nullable String mowerId) {
+        return automowerHandlers.get(mowerId);
+    }
+
+    public @Nullable AutomowerHandler getAutomowerHandlerByStayoutZoneId(@Nullable String zoneId) {
+        return automowerHandlers.get(zoneId2mowerid.get(zoneId));
+    }
+
+    public void registerAutomowerStayoutZoneHandler(String zoneId, AutomowerStayoutZoneHandler handler) {
+        automowerStayoutZoneHandlers.put(zoneId, handler);
+        logger.trace("Registered AutomowerStayoutZoneHandler for zone with ID: {}", zoneId);
+    }
+
+    public void unregisterAutomowerStayoutZoneHandler(String zoneId) {
+        automowerStayoutZoneHandlers.remove(zoneId);
+        logger.trace("Unregistered AutomowerStayoutZoneHandler for zone with ID: {}", zoneId);
+    }
+
+    public @Nullable AutomowerStayoutZoneHandler getAutomowerStayoutZoneHandlerByThingId(@Nullable String thingId) {
+        return automowerStayoutZoneHandlers.get(thingId);
+    }
+
+    public void registerMowerIdForZoneId(String zoneId, String mowerId) {
+        zoneId2mowerid.put(zoneId, mowerId);
+    }
+
+    public @Nullable String getMowerIdByZoneId(@Nullable String zoneId) {
+        return zoneId2mowerid.get(zoneId);
+    }
+
+    public void registerAutomowerWorkAreaHandler(String areaId, AutomowerWorkAreaHandler handler) {
+        automowerWorkAreaHandlers.put(areaId, handler);
+        logger.trace("Registered AutomowerWorkAreaHandler for area with ID: {}", areaId);
+    }
+
+    public void unregisterAutomowerWorkAreaHandler(String areaId) {
+        automowerWorkAreaHandlers.remove(areaId);
+        logger.trace("Unregistered AutomowerWorkAreaHandler for area with ID: {}", areaId);
+    }
+
+    public @Nullable AutomowerWorkAreaHandler getAutomowerWorkAreaHandlerByThingId(@Nullable String thingId) {
+        return automowerWorkAreaHandlers.get(thingId);
+    }
+
     public WebSocketClient getWebSocketClient() {
         return webSocketClient;
     }
@@ -98,11 +153,11 @@ public class AutomowerBridgeHandler extends BaseBridgeHandler {
         return scheduler;
     }
 
-    public @Nullable WebSocketSession getWebSocketSession() {
+    public @Nullable Session getWebSocketSession() {
         return webSocketSession;
     }
 
-    public void setWebSocketSession(@Nullable WebSocketSession webSocketSession) {
+    public void setWebSocketSession(@Nullable Session webSocketSession) {
         this.webSocketSession = webSocketSession;
     }
 
@@ -114,37 +169,40 @@ public class AutomowerBridgeHandler extends BaseBridgeHandler {
         this.closing = closing;
     }
 
-    public @Nullable AutomowerHandler getAutomowerHandlerByThingId(@Nullable String thingId) {
-        return automowerHandlers.get(thingId);
-    }
-
     public synchronized void pollAutomowers(AutomowerBridge bridge) {
         MowerListResult automowers;
         try {
             automowers = bridge.getAutomowers();
             List<Mower> mowers = automowers.getData();
             if (mowers == null || mowers.isEmpty()) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                        "@text/comm-error-no-mowers-found");
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/comm-error-no-mowers-found");
                 logger.debug("No automowers found in the response from REST API");
             } else {
                 updateStatus(ThingStatus.ONLINE);
                 logger.debug("Found {} automowers in the response from REST API", mowers.size());
                 // Update all known AutomowerHandlers with the data from the REST API
                 for (Mower mower : mowers) {
-                    String id = mower.getId();
-                    AutomowerHandler automowerHandler = getAutomowerHandlerByThingId(id);
+                    String mowerId = mower.getId();
+                    Capabilities capabilities = mower.getAttributes().getCapabilities();
+                    if (capabilities.hasStayOutZones()) {
+                        StayOutZones stayOutZones = mower.getAttributes().getStayOutZones();
+                        if (stayOutZones != null) {
+                            for (StayOutZone stayOutZone : stayOutZones.getZones()) {
+                                registerMowerIdForZoneId(stayOutZone.getId(), mowerId);
+                            }
+                        }
+                    }
+                    AutomowerHandler automowerHandler = getAutomowerHandlerByMowerId(mowerId);
                     if (automowerHandler != null) {
-                        logger.debug("Data from REST API for known AutomowerHandler with id: {}", id);
+                        logger.debug("Data from REST API for known AutomowerHandler with mowerId: {}", mowerId);
                         automowerHandler.updateAutomowerStateViaREST(mower);
                     } else {
-                        logger.debug("Data from REST API for unknown AutomowerHandler with id: {}", id);
+                        logger.debug("Data from REST API for unknown AutomowerHandler with mowerId: {}", mowerId);
                     }
                 }
             }
         } catch (AutomowerCommunicationException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                    "@text/comm-error-query-mowers-failed");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/comm-error-query-mowers-failed");
             logger.warn("Unable to fetch automowers: {}", e.getMessage());
         }
     }
@@ -159,13 +217,9 @@ public class AutomowerBridgeHandler extends BaseBridgeHandler {
             bridge = null;
         }
 
-        WebSocketSession webSocketSession = this.webSocketSession;
+        Session webSocketSession = this.webSocketSession;
         if (webSocketSession != null) {
-            try {
-                webSocketSession.close();
-            } catch (Exception e) {
-                logger.error("Failed to close WebSocket session: {}", e.getMessage());
-            }
+            webSocketSession.close();
         }
 
         OAuthClientService oAuthService = this.oAuthService;
@@ -183,21 +237,24 @@ public class AutomowerBridgeHandler extends BaseBridgeHandler {
         final String appKey = bridgeConfiguration.getAppKey();
         final String appSecret = bridgeConfiguration.getAppSecret();
         final Integer pollingIntervalS = bridgeConfiguration.getPollingInterval();
+        final Integer requestTimeoutS = bridgeConfiguration.getRequestTimeout();
 
         if (appKey == null || appKey.isEmpty()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "@text/conf-error-no-app-key");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/conf-error-no-app-key");
         } else if (appSecret == null || appSecret.isEmpty()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "@text/conf-error-no-app-secret");
-        } else if (pollingIntervalS != null && pollingIntervalS < 1) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/conf-error-invalid-polling-interval");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/conf-error-no-app-secret");
+        } else if (pollingIntervalS != null && (pollingIntervalS < 1 || pollingIntervalS > 86400)) {
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/conf-error-invalid-polling-interval");
+        } else if (requestTimeoutS != null && (requestTimeoutS < 1 || requestTimeoutS > 300)) {
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/conf-error-invalid-request-timeout");
         } else {
             OAuthClientService oAuthService = oAuthFactory.createOAuthClientService(thing.getUID().getAsString(),
                     HUSQVARNA_API_TOKEN_URL, null, appKey, appSecret, null, null);
             this.oAuthService = oAuthService;
 
             if (this.bridge == null) {
-                AutomowerBridge currentBridge = new AutomowerBridge(oAuthService, appKey, httpClient, scheduler);
+                AutomowerBridge currentBridge = new AutomowerBridge(oAuthService, appKey, httpClient, scheduler,
+                        requestTimeoutS);
                 this.bridge = currentBridge;
                 // connect WebSocket and poll automower state via REST API once after connection
                 connectWebSocket(new AutomowerWebSocketAdapter(this, currentBridge));
@@ -218,8 +275,8 @@ public class AutomowerBridgeHandler extends BaseBridgeHandler {
         ScheduledFuture<?> currentPollingJob = automowerBridgePollingJob;
         if (currentPollingJob == null) {
             final long pollingIntervalToUse = pollingIntervalS == null ? DEFAULT_POLLING_INTERVAL_S : pollingIntervalS;
-            automowerBridgePollingJob = scheduler.scheduleWithFixedDelay(() -> pollAutomowers(bridge),
-                    pollingIntervalToUse, pollingIntervalToUse, TimeUnit.SECONDS);
+            automowerBridgePollingJob = scheduler.scheduleWithFixedDelay(() -> pollAutomowers(bridge), 1,
+                    pollingIntervalToUse, TimeUnit.SECONDS);
         }
     }
 
@@ -265,13 +322,15 @@ public class AutomowerBridgeHandler extends BaseBridgeHandler {
                 String wsUrl = "wss://ws.openapi.husqvarna.dev/v1";
                 ClientUpgradeRequest request = new ClientUpgradeRequest();
                 request.setHeader("Authorization", "Bearer " + accessToken);
-                webSocketSession = (WebSocketSession) webSocketClient
-                        .connect(webSocketAdapter, URI.create(wsUrl), request).get();
+                webSocketSession = webSocketClient.connect(webSocketAdapter, URI.create(wsUrl), request).get();
             } else {
                 logger.error("Bridge is null, cannot connect WebSocket");
             }
-        } catch (Exception e) {
+        } catch (IOException | ExecutionException | IllegalArgumentException e) {
             logger.error("Failed to start WebSocket client: {}", e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            logger.debug("Interrupted while starting WebSocket client", e);
         }
     }
 }

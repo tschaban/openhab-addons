@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -24,8 +24,6 @@ import java.util.List;
 import java.util.Random;
 import java.util.TreeSet;
 
-import javax.validation.constraints.NotNull;
-
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -35,6 +33,9 @@ import org.openhab.binding.salus.internal.rest.Device;
 import org.openhab.binding.salus.internal.rest.exceptions.SalusApiException;
 import org.openhab.core.config.discovery.DiscoveryListener;
 import org.openhab.core.thing.ThingUID;
+import org.openhab.core.util.SameThreadExecutorService;
+
+import jakarta.validation.constraints.NotNull;
 
 /**
  * @author Martin Grześlowski - Initial contribution
@@ -48,7 +49,7 @@ public class SalusDiscoveryTest {
         // Given
         var cloudApi = mock(CloudApi.class);
         var bridgeUid = new ThingUID("salus", "salus-device", "boo");
-        var discoveryService = new SalusDiscovery(cloudApi, bridgeUid);
+        var discoveryService = new SalusDiscovery(new SameThreadExecutorService(), cloudApi, bridgeUid);
         var discoveryListener = mock(DiscoveryListener.class);
         discoveryService.addDiscoveryListener(discoveryListener);
         var device1 = randomDevice(true);
@@ -80,7 +81,7 @@ public class SalusDiscoveryTest {
         // Given
         var cloudApi = mock(CloudApi.class);
         var bridgeUid = mock(ThingUID.class);
-        var discoveryService = new SalusDiscovery(cloudApi, bridgeUid);
+        var discoveryService = new SalusDiscovery(new SameThreadExecutorService(), cloudApi, bridgeUid);
 
         given(cloudApi.findDevices()).willThrow(new SalusApiException("API error"));
 

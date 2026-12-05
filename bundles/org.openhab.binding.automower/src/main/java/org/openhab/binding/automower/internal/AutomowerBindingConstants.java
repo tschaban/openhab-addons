@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -27,15 +27,16 @@ import org.openhab.core.thing.type.ChannelTypeUID;
  *
  * @author Markus Pfleger - Initial contribution
  * @author Marcin Czeczko - Added support for planner and calendar data
+ * @author MikeTheTux - API Extension, WSS Support, Refactoring
  */
 @NonNullByDefault
 public class AutomowerBindingConstants {
     private static final String BINDING_ID = "automower";
 
     public static final ThingTypeUID THING_TYPE_BRIDGE = new ThingTypeUID(BINDING_ID, "bridge");
-
-    // generic thing types
     public static final ThingTypeUID THING_TYPE_AUTOMOWER = new ThingTypeUID(BINDING_ID, "automower");
+    public static final ThingTypeUID THING_TYPE_STAYOUTZONE = new ThingTypeUID(BINDING_ID, "stay-out-zone");
+    public static final ThingTypeUID THING_TYPE_WORKAREA = new ThingTypeUID(BINDING_ID, "work-area");
 
     // List of all status Channel ids
     public static final String GROUP_STATUS = "status#";
@@ -65,6 +66,7 @@ public class AutomowerBindingConstants {
     public static final String GROUP_SETTING = "setting#";
 
     public static final String CHANNEL_SETTING_CUTTING_HEIGHT = GROUP_SETTING + "cutting-height";
+    public static final String CHANNEL_SETTING_CUTTING_HEIGHT_CM = GROUP_SETTING + "cutting-height-cm";
     public static final String CHANNEL_SETTING_HEADLIGHT_MODE = GROUP_SETTING + "headlight-mode";
 
     // List of all setting Channel ids
@@ -86,7 +88,7 @@ public class AutomowerBindingConstants {
     public static final String CHANNEL_STATISTIC_UP_TIME = GROUP_STATISTIC + "up-time";
 
     // Calendar Task Channel ids
-    public static final String GROUP_CALENDARTASK = "calendartask#";
+    public static final String GROUP_CALENDARTASK = "calendar-task#";
 
     public static final String CHANNEL_CALENDARTASK_START = "task-start";
     public static final String CHANNEL_CALENDARTASK_DURATION = "task-duration";
@@ -97,54 +99,27 @@ public class AutomowerBindingConstants {
     public static final String CHANNEL_CALENDARTASK_FRIDAY = "task-friday";
     public static final String CHANNEL_CALENDARTASK_SATURDAY = "task-saturday";
     public static final String CHANNEL_CALENDARTASK_SUNDAY = "task-sunday";
-    public static final String CHANNEL_CALENDARTASK_WORKAREAID = "task-workareaid";
-    public static final String CHANNEL_CALENDARTASK_WORKAREA = "task-workarea";
 
     public static final ArrayList<String> CHANNEL_CALENDARTASK = new ArrayList<>(
             List.of(CHANNEL_CALENDARTASK_START, CHANNEL_CALENDARTASK_DURATION, CHANNEL_CALENDARTASK_MONDAY,
                     CHANNEL_CALENDARTASK_TUEDAY, CHANNEL_CALENDARTASK_WEDNESDAY, CHANNEL_CALENDARTASK_THURSRAY,
-                    CHANNEL_CALENDARTASK_FRIDAY, CHANNEL_CALENDARTASK_SATURDAY, CHANNEL_CALENDARTASK_SUNDAY,
-                    CHANNEL_CALENDARTASK_WORKAREAID, CHANNEL_CALENDARTASK_WORKAREA));
+                    CHANNEL_CALENDARTASK_FRIDAY, CHANNEL_CALENDARTASK_SATURDAY, CHANNEL_CALENDARTASK_SUNDAY));
 
     public static final ArrayList<ChannelTypeUID> CHANNEL_TYPE_CALENDARTASK = new ArrayList<>(
-            List.of(new ChannelTypeUID(BINDING_ID, "calendarTaskStartType"),
-                    new ChannelTypeUID(BINDING_ID, "calendarTaskDurationType"),
-                    new ChannelTypeUID(BINDING_ID, "calendarTaskMondayType"),
-                    new ChannelTypeUID(BINDING_ID, "calendarTaskTuesdayType"),
-                    new ChannelTypeUID(BINDING_ID, "calendarTaskWednesdayType"),
-                    new ChannelTypeUID(BINDING_ID, "calendarTaskThursdayType"),
-                    new ChannelTypeUID(BINDING_ID, "calendarTaskFridayType"),
-                    new ChannelTypeUID(BINDING_ID, "calendarTaskSaturdayType"),
-                    new ChannelTypeUID(BINDING_ID, "calendarTaskSundayType"),
-                    new ChannelTypeUID(BINDING_ID, "calendarTaskWorkAreaIdType"),
-                    new ChannelTypeUID(BINDING_ID, "workareaNameType")));
+            List.of(new ChannelTypeUID(BINDING_ID, "calendar-task-start-type"),
+                    new ChannelTypeUID(BINDING_ID, "calendar-task-duration-type"),
+                    new ChannelTypeUID(BINDING_ID, "calendar-task-monday-type"),
+                    new ChannelTypeUID(BINDING_ID, "calendar-task-tuesday-type"),
+                    new ChannelTypeUID(BINDING_ID, "calendar-task-wednesday-type"),
+                    new ChannelTypeUID(BINDING_ID, "calendar-task-thursday-type"),
+                    new ChannelTypeUID(BINDING_ID, "calendar-task-friday-type"),
+                    new ChannelTypeUID(BINDING_ID, "calendar-task-saturday-type"),
+                    new ChannelTypeUID(BINDING_ID, "calendar-task-sunday-type")));
 
     // Stayout Zones Channel ids
-    public static final String GROUP_STAYOUTZONE = "stayoutzone#";
+    public static final String GROUP_STAYOUTZONE = "stay-out-zone#";
 
     public static final String CHANNEL_STAYOUTZONE_DIRTY = GROUP_STAYOUTZONE + "dirty";
-    public static final String CHANNEL_STAYOUTZONE_ENABLED = "zone-enabled";
-    public static final ArrayList<String> CHANNEL_STAYOUTZONE = new ArrayList<>(
-            List.of("zone-id", "zone-name", CHANNEL_STAYOUTZONE_ENABLED));
-
-    public static final ArrayList<ChannelTypeUID> CHANNEL_TYPE_STAYOUTZONE = new ArrayList<>(
-            List.of(new ChannelTypeUID(BINDING_ID, "zoneIdType"), new ChannelTypeUID(BINDING_ID, "zoneNameType"),
-                    new ChannelTypeUID(BINDING_ID, "zoneEnabledType")));
-
-    // Work Areas Channel ids
-    public static final String GROUP_WORKAREA = "workarea#";
-
-    public static final String CHANNEL_WORKAREA_CUTTING_HEIGHT = "area-cutting-height";
-    public static final String CHANNEL_WORKAREA_ENABLED = "area-enabled";
-    public static final ArrayList<String> CHANNEL_WORKAREA = new ArrayList<>(List.of("area-id", "area-name",
-            CHANNEL_WORKAREA_CUTTING_HEIGHT, CHANNEL_WORKAREA_ENABLED, "area-progress", "area-last-time-completed"));
-
-    public static final ArrayList<ChannelTypeUID> CHANNEL_TYPE_WORKAREA = new ArrayList<>(List.of(
-            new ChannelTypeUID(BINDING_ID, "workareaIdType"), new ChannelTypeUID(BINDING_ID, "workareaNameType"),
-            new ChannelTypeUID(BINDING_ID, "workareaCuttingHeightType"),
-            new ChannelTypeUID(BINDING_ID, "workareaEnabledType"),
-            new ChannelTypeUID(BINDING_ID, "workareaProgressType"),
-            new ChannelTypeUID(BINDING_ID, "workareaLastTimeCompletedType")));
 
     // Messages Channel ids
     public static final String GROUP_MESSAGE = "message#";
@@ -159,15 +134,33 @@ public class AutomowerBindingConstants {
     public static final String GROUP_COMMAND = "command#";
 
     public static final String CHANNEL_COMMAND_START = GROUP_COMMAND + "start";
-    public static final String CHANNEL_COMMAND_START_IN_WORK_AREA = GROUP_COMMAND + "start_in_work_area";
-    public static final String CHANNEL_COMMAND_RESUME_SCHEDULE = GROUP_COMMAND + "resume_schedule";
+    public static final String CHANNEL_COMMAND_START_IN_WORK_AREA = GROUP_COMMAND + "start-in-work-area";
+    public static final String CHANNEL_COMMAND_RESUME_SCHEDULE = GROUP_COMMAND + "resume-schedule";
     public static final String CHANNEL_COMMAND_PAUSE = GROUP_COMMAND + "pause";
     public static final String CHANNEL_COMMAND_PARK = GROUP_COMMAND + "park";
-    public static final String CHANNEL_COMMAND_PARK_UNTIL_NEXT_SCHEDULE = GROUP_COMMAND + "park_until_next_schedule";
-    public static final String CHANNEL_COMMAND_PARK_UNTIL_NOTICE = GROUP_COMMAND + "park_until_further_notice";
+    public static final String CHANNEL_COMMAND_PARK_UNTIL_NEXT_SCHEDULE = GROUP_COMMAND + "park-until-next-schedule";
+    public static final String CHANNEL_COMMAND_PARK_UNTIL_NOTICE = GROUP_COMMAND + "park-until-further-notice";
+
+    public static final List<String> AUTOMOWER_STATIC_CHANNEL_IDS = List.of(CHANNEL_STATUS_NAME, CHANNEL_STATUS_MODE,
+            CHANNEL_STATUS_ACTIVITY, CHANNEL_STATUS_INACTIVE_REASON, CHANNEL_STATUS_STATE, CHANNEL_STATUS_LAST_UPDATE,
+            CHANNEL_STATUS_LAST_POLL_UPDATE, CHANNEL_STATUS_POLL_UPDATE, CHANNEL_STATUS_BATTERY,
+            CHANNEL_STATUS_ERROR_CODE, CHANNEL_STATUS_ERROR_MESSAGE, CHANNEL_STATUS_ERROR_TIMESTAMP,
+            CHANNEL_STATUS_NEXT_START, CHANNEL_STATUS_OVERRIDE_ACTION, CHANNEL_STATUS_RESTRICTED_REASON,
+            CHANNEL_SETTING_CUTTING_HEIGHT, CHANNEL_STATISTIC_CUTTING_BLADE_USAGE_TIME, CHANNEL_STATISTIC_DOWN_TIME,
+            CHANNEL_STATISTIC_NUMBER_OF_CHARGING_CYCLES, CHANNEL_STATISTIC_NUMBER_OF_COLLISIONS,
+            CHANNEL_STATISTIC_TOTAL_CHARGING_TIME, CHANNEL_STATISTIC_TOTAL_CUTTING_TIME,
+            CHANNEL_STATISTIC_TOTAL_CUTTING_PERCENT, CHANNEL_STATISTIC_TOTAL_DRIVE_DISTANCE,
+            CHANNEL_STATISTIC_TOTAL_RUNNING_TIME, CHANNEL_STATISTIC_TOTAL_SEARCHING_TIME,
+            CHANNEL_STATISTIC_TOTAL_SEARCHING_PERCENT, CHANNEL_STATISTIC_UP_TIME, CHANNEL_MESSAGE_TIMESTAMP,
+            CHANNEL_MESSAGE_CODE, CHANNEL_MESSAGE_TEXT, CHANNEL_MESSAGE_SEVERITY, CHANNEL_MESSAGE_GPS_POSITION,
+            CHANNEL_COMMAND_START, CHANNEL_COMMAND_START_IN_WORK_AREA, CHANNEL_COMMAND_RESUME_SCHEDULE,
+            CHANNEL_COMMAND_PAUSE, CHANNEL_COMMAND_PARK, CHANNEL_COMMAND_PARK_UNTIL_NEXT_SCHEDULE,
+            CHANNEL_COMMAND_PARK_UNTIL_NOTICE);
 
     // Automower properties
     public static final String AUTOMOWER_ID = "mowerId";
+    public static final String AUTOMOWER_STAYOUTZONE_ID = "stayoutzoneId";
+    public static final String AUTOMOWER_WORKAREA_ID = "workareaId";
     public static final String AUTOMOWER_NAME = "mowerName";
     public static final String AUTOMOWER_MODEL = "mowerModel";
     public static final String AUTOMOWER_SERIAL_NUMBER = "mowerSerialNumber";
@@ -176,20 +169,55 @@ public class AutomowerBindingConstants {
     public static final String AUTOMOWER_HAS_POSITION = "mowerHasPosition";
     public static final String AUTOMOWER_HAS_STAY_OUT_ZONES = "mowerHasStayOutZones";
     public static final String AUTOMOWER_HAS_WORK_AREAS = "mowerHasWorkAreas";
+    public static final String AUTOMOWER_MIN_CUTTING_HEIGHT_CM = "mowerCuttingHeightMinCm";
+    public static final String AUTOMOWER_MAX_CUTTING_HEIGHT_CM = "mowerCuttingHeightMaxCm";
 
     // Channel Types of dynamic channels
     public static final ChannelTypeUID CHANNEL_TYPE_STATUS_WORK_AREA_ID = new ChannelTypeUID(BINDING_ID,
-            "workAreaIdType");
-    public static final ChannelTypeUID CHANNEL_TYPE_STATUS_WORK_AREA = new ChannelTypeUID(BINDING_ID, "workAreaType");
+            "work-area-id-type");
+    public static final ChannelTypeUID CHANNEL_TYPE_STATUS_WORK_AREA = new ChannelTypeUID(BINDING_ID, "work-area-type");
     public static final ChannelTypeUID CHANNEL_TYPE_STATUS_ERROR_CONFIRMABLE = new ChannelTypeUID(BINDING_ID,
-            "errorConfirmableType");
-    public static final ChannelTypeUID CHANNEL_TYPE_STATUS_POSITION = new ChannelTypeUID(BINDING_ID, "positionType");
+            "error-confirmable-type");
+    public static final ChannelTypeUID CHANNEL_TYPE_STATUS_POSITION = new ChannelTypeUID(BINDING_ID, "position-type");
     public static final ChannelTypeUID CHANNEL_TYPE_SETTING_HEADLIGHT_MODE = new ChannelTypeUID(BINDING_ID,
-            "settingHeadlightModeType");
+            "setting-headlight-mode-type");
+    public static final ChannelTypeUID CHANNEL_TYPE_SETTING_CUTTING_HEIGHT_CM = new ChannelTypeUID(BINDING_ID,
+            "setting-cutting-height-cm-type");
+    public static final ChannelTypeUID CHANNEL_TYPE_WORKAREA_CUTTING_HEIGHT_CM = new ChannelTypeUID(BINDING_ID,
+            "workarea-cutting-height-cm-type");
 
     public static final ChannelTypeUID CHANNEL_TYPE_STAYOUTZONES_DIRTY = new ChannelTypeUID(BINDING_ID,
-            "zoneDirtyType");
+            "zone-dirty-type");
 
+    // Stayout Zone Channel ids
+    public static final String CHANNEL_STAYOUTZONE_NAME = "name";
+    public static final String CHANNEL_STAYOUTZONE_ENABLED = "enabled";
+
+    // Work Area Channel ids
+    public static final String GROUP_WORKAREA = "work-area#";
+
+    public static final String CHANNEL_WORKAREA_NAME = GROUP_WORKAREA + "name";
+    public static final String CHANNEL_WORKAREA_ID = GROUP_WORKAREA + "id";
+    public static final String CHANNEL_WORKAREA_TYPE = GROUP_WORKAREA + "type";
+    public static final String CHANNEL_WORKAREA_CUTTING_HEIGHT = GROUP_WORKAREA + "cutting-height";
+    public static final String CHANNEL_WORKAREA_CUTTING_HEIGHT_CM = GROUP_WORKAREA + "cutting-height-cm";
+    public static final String CHANNEL_WORKAREA_USE_GLOBAL_CUTTING_HEIGHT = GROUP_WORKAREA
+            + "use-global-cutting-height";
+    public static final String CHANNEL_WORKAREA_ENABLED = GROUP_WORKAREA + "enabled";
+    public static final String CHANNEL_WORKAREA_SCHEDULABLE = GROUP_WORKAREA + "schedulable";
+    public static final String CHANNEL_WORKAREA_PROGRESS = GROUP_WORKAREA + "progress";
+    public static final String CHANNEL_WORKAREA_LAST_TIME_COMPLETED = GROUP_WORKAREA + "last-time-completed";
+    public static final String CHANNEL_WORKAREA_LAST_TIME_ABANDONED = GROUP_WORKAREA + "last-time-abandoned";
+    public static final String CHANNEL_WORKAREA_ORIENTATION = GROUP_WORKAREA + "orientation";
+    public static final String CHANNEL_WORKAREA_ORIENTATION_SHIFT = GROUP_WORKAREA + "orientation-shift";
+
+    public static final List<String> WORKAREA_STATIC_CHANNEL_IDS = List.of(CHANNEL_WORKAREA_NAME, CHANNEL_WORKAREA_ID,
+            CHANNEL_WORKAREA_TYPE, CHANNEL_WORKAREA_CUTTING_HEIGHT, CHANNEL_WORKAREA_USE_GLOBAL_CUTTING_HEIGHT,
+            CHANNEL_WORKAREA_ENABLED, CHANNEL_WORKAREA_SCHEDULABLE, CHANNEL_WORKAREA_PROGRESS,
+            CHANNEL_WORKAREA_LAST_TIME_COMPLETED, CHANNEL_WORKAREA_LAST_TIME_ABANDONED, CHANNEL_WORKAREA_ORIENTATION,
+            CHANNEL_WORKAREA_ORIENTATION_SHIFT);
+
+    // Error codes and messages
     public static final Map<Integer, String> ERROR = new HashMap<>() {
         private static final long serialVersionUID = 1L;
         {
@@ -314,7 +342,7 @@ public class AutomowerBindingConstants {
             put(118, "Charging system problem");
             put(119, "Zone generator problem");
             put(120, "Internal voltage error");
-            put(121, "High internal temerature");
+            put(121, "High internal temperature");
             put(122, "CAN error");
             put(123, "Destination not reachable");
             put(124, "Destination blocked");
@@ -334,8 +362,28 @@ public class AutomowerBindingConstants {
             put(138, "High temperature in cutting motor, center");
             put(139, "High temperature in cutting motor, left");
             put(141, "Wheel brush motor problem");
+            put(142, "Self diagnostic error");
             put(143, "Accessory power problem");
             put(144, "Boundary wire problem");
+            put(145, "No correction data available");
+            put(147, "Cutting disc lost");
+            put(148, "Chassis collision");
+            put(149, "Vision system malfunction");
+            put(151, "Poor vision performance");
+            put(152, "Vision system error");
+            put(153, "Charging aborted");
+            put(154, "Water hose found in working area");
+            put(155, "PIN code changed");
+            put(156, "WiFi setting changed");
+            put(157, "Bluetooth paired device or device name changed");
+            put(158, "Cellular setting changed");
+            put(159, "Mower installation position changed");
+            put(160, "Firmware has been updated");
+            put(161, "No charging station signal");
+            put(162, "Camera lens wet");
+            put(163, "Camera lens blocked");
+            put(165, "Sitemap changed");
+            put(166, "Partly uncut area");
             put(701, "Connectivity problem");
             put(702, "Connectivity settings restored");
             put(703, "Connectivity problem");

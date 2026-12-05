@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -46,6 +46,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
@@ -98,11 +99,19 @@ public class SmartThingsApiService implements SamsungTvService {
     private int RATE_LIMIT = 1000;
     private int TIMEOUT = 1000; // connection timeout in ms
     private long prevUpdate = 0;
+    private long backoff = 0;
+    // SmartThings rate limits are per minute
+    private static final long ERROR_BACKOFF = 60000;
+    private static final int TOO_MANY_REQUESTS = 429;
+    // SmartThings sends no Retry-After, this is the time in ms until the rate limit window resets
+    private static final String RATE_LIMIT_RESET = "X-RateLimit-Reset";
+    private long rateLimitReset = 0;
     private boolean online = false;
     private int errorCount = 0;
     private int MAX_ERRORS = 100;
 
     private final SamsungTvHandler handler;
+    private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(TIMEOUT)).build();
 
     private Optional<TvValues> tvInfo = Optional.empty();
     private boolean subscriptionRunning = false;
@@ -224,13 +233,22 @@ public class SmartThingsApiService implements SamsungTvService {
             mediaInputSource.supportedInputSources.value = values;
         }
 
+        public void updateSupportedInputSourcesMap(List<?> values) {
+            mediaInputSource.supportedInputSourcesMap.value = values.toArray(new InputList[0]);
+        }
+
         public Items[] getItems() {
             return Optional.ofNullable(items).orElse(new Items[0]);
         }
 
         public String[] getSources() {
+            return Stream.concat(Stream.of(getSourcesFromMedia()), Stream.of(getSourcesFromMap())).distinct()
+                    .toArray(String[]::new);
+        }
+
+        public String[] getSourcesFromMedia() {
             return Optional.ofNullable(mediaInputSource).map(a -> a.supportedInputSources).map(a -> a.value)
-                    .orElseGet(() -> getSourcesFromMap());
+                    .orElse(new String[0]);
         }
 
         public String[] getSourcesFromMap() {
@@ -521,6 +539,35 @@ public class SmartThingsApiService implements SamsungTvService {
     }
 
     /**
+     * GET from the Smartthings API, recording when a rate limited request may be retried
+     *
+     * @param uri as a URI
+     * @return response body, which describes the error for an error status
+     */
+    private Optional<String> getUrl(URI uri) throws IOException {
+        logger.trace("{}: Sending {}", host, uri);
+        HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofMillis(TIMEOUT))
+                .header("Authorization", "Bearer " + this.apiKey).GET().build();
+        HttpResponse<String> response;
+        try {
+            response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted", e);
+        }
+        rateLimitReset = 0;
+        if (response.statusCode() == TOO_MANY_REQUESTS) {
+            try {
+                rateLimitReset = response.headers().firstValueAsLong(RATE_LIMIT_RESET).orElse(0);
+            } catch (NumberFormatException e) {
+                logger.debug("{}: Invalid {} header: {}", host, RATE_LIMIT_RESET, e.getMessage());
+            }
+        }
+        logger.trace("{}: Got response {}: {}", host, response.statusCode(), response.body());
+        return Optional.ofNullable(response.body()).filter(b -> !b.isBlank());
+    }
+
+    /**
      * Smartthings API HTTP getter
      * Currently rate limited to 350 requests/minute
      *
@@ -535,7 +582,7 @@ public class SmartThingsApiService implements SamsungTvService {
         try {
             String api = API_ENDPOINT_V1 + ((deviceId.isBlank()) ? "" : "devices/") + deviceId + value;
             URI uri = new URI("https", null, SMARTTHINGS_URL, 443, api, null, null);
-            Optional<String> response = sendUrl(HttpMethod.GET, uri, null);
+            Optional<String> response = getUrl(uri);
             tvValues = response.map(r -> new Gson().fromJson(r, TvValues.class));
             if (!tvValues.isPresent()) {
                 throw new IOException("No Data - is DeviceID correct?");
@@ -779,11 +826,6 @@ public class SmartThingsApiService implements SamsungTvService {
                         Optional<STSSEData> data = Optional.ofNullable(new Gson().fromJson(rawData, STSSEData.class));
                         data.ifPresentOrElse(d -> {
                             d.setTvInfo(tvInfo);
-                            String[] inputList = d.getInputSourceList();
-                            if (inputList.length > 0) {
-                                logger.trace("{}: SSE Got input source list: {}", host, Arrays.asList(inputList));
-                                tvInfo.ifPresent(a -> a.updateSupportedInputSources(inputList));
-                            }
                             String inputSource = d.getInputSource();
                             if (!inputSource.isBlank()) {
                                 updateState(SOURCE_NAME, inputSource);
@@ -832,7 +874,7 @@ public class SmartThingsApiService implements SamsungTvService {
     }
 
     public boolean fetchdata() {
-        if (System.currentTimeMillis() >= prevUpdate + RATE_LIMIT) {
+        if (System.currentTimeMillis() >= prevUpdate + RATE_LIMIT + backoff) {
             if (deviceId.isBlank()) {
                 tvInfo = fetchTVProperties(DEVICES);
                 boolean found = false;
@@ -860,8 +902,16 @@ public class SmartThingsApiService implements SamsungTvService {
                     return false;
                 }
             }
-            tvInfo = fetchTVProperties(COMPONENTS);
+            Optional<TvValues> values = fetchTVProperties(COMPONENTS);
             prevUpdate = System.currentTimeMillis();
+            if (values.map(TvValues::isError).orElse(false)) {
+                // e.g. TooManyRequestError: keep the last values and pause, as polling on would keep failing
+                backoff = rateLimitReset > 0 ? Math.min(rateLimitReset, ERROR_BACKOFF) : ERROR_BACKOFF;
+                logger.debug("{}: Next SmartThings update in {} s", host, (RATE_LIMIT + backoff) / 1000);
+            } else {
+                tvInfo = values;
+                backoff = 0;
+            }
         }
         return (tvInfo.isPresent());
     }
@@ -929,23 +979,32 @@ public class SmartThingsApiService implements SamsungTvService {
 
                 switch (channel) {
                     case SOURCE_ID:
+                    case SOURCE_NAME:
+                        String source = "";
                         if (command instanceof DecimalType commandAsDecimalType) {
                             int val = commandAsDecimalType.intValue();
                             if (val >= 0 && val < t.getSources().length) {
-                                result = setSourceName(t.getSources()[val]);
+                                source = t.getSources()[val];
                             } else {
                                 logger.warn("{}: Invalid source ID: {}, acceptable: 0..{}", host, command,
                                         t.getSources().length);
                             }
                         }
-                        break;
-                    case SOURCE_NAME:
                         if (command instanceof StringType) {
-                            if (t.getSourcesString().contains(command.toString()) || t.getSourcesString().isBlank()) {
-                                result = setSourceName(command.toString());
+                            source = command.toString();
+                        }
+                        if (!source.isBlank()) {
+                            String media = "";
+                            if (Arrays.asList(t.getSourcesFromMedia()).contains(source)) {
+                                media = "mediaInputSource";
+                            } else if (Arrays.asList(t.getSourcesFromMap()).contains(source)) {
+                                media = "samsungvd.mediaInputSource";
                             } else {
                                 logger.warn("{}: Invalid source Name: {}, acceptable: {}", host, command,
                                         t.getSourcesString());
+                            }
+                            if (!media.isBlank()) {
+                                result = setSourceName(media, source);
                             }
                         }
                         break;
@@ -954,6 +1013,10 @@ public class SmartThingsApiService implements SamsungTvService {
                 }
                 if (!result) {
                     logger.warn("{}: Smartthings: wrong command type {} channel {}", host, command, channel);
+                    stateMap.put(SOURCE_NAME, "");
+                    stateMap.put(SOURCE_ID, -1);
+                    updateState(SOURCE_NAME, t.getInputSource());
+                    updateState(SOURCE_ID, t.getInputSourceId());
                 }
                 return result;
             }).orElse(false);
@@ -962,6 +1025,10 @@ public class SmartThingsApiService implements SamsungTvService {
     }
 
     private void updateState(String channel, Object value) {
+        if (SOURCE_NAME.equals(channel) && handler.findServiceInstance(IpControlService.SERVICE_NAME)
+                .filter(s -> s instanceof IpControlService ipControl && ipControl.isReportingInput()).isPresent()) {
+            return;
+        }
         if (!stateMap.getOrDefault(channel, "None").equals(value)) {
             switch (channel) {
                 case CHANNEL:
@@ -978,7 +1045,7 @@ public class SmartThingsApiService implements SamsungTvService {
         }
     }
 
-    private boolean setSourceName(String value) {
-        return setTVProperties("mediaInputSource", "setInputSource", value);
+    private boolean setSourceName(String media, String value) {
+        return setTVProperties(media, "setInputSource", value);
     }
 }

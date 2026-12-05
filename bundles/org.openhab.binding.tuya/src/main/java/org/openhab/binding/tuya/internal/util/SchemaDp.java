@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,6 +12,8 @@
  */
 package org.openhab.binding.tuya.internal.util;
 
+import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -29,10 +31,12 @@ import com.google.gson.Gson;
  * The {@link SchemaDp} is a wrapper for the information of a single datapoint
  *
  * @author Jan N. Klug - Initial contribution
+ * @author Carlo Dischler - Add conversion of cloud specifications
  */
 @NonNullByDefault
 public class SchemaDp {
     private static final Map<String, String> REMOTE_LOCAL_TYPE_MAP = Map.of( //
+            "Bitmap", "bitmap", //
             "Boolean", "bool", //
             "Enum", "enum", //
             "Integer", "value", //
@@ -43,18 +47,46 @@ public class SchemaDp {
     public String code = "";
     public String type = "";
     public String label = "";
+    public Boolean readOnly = Boolean.FALSE;
     public String unit = "";
     public @Nullable Double min;
     public @Nullable Double max;
+    public BigDecimal step = BigDecimal.ONE;
     public Integer scale = 0;
     public @Nullable List<String> range;
-    public @Nullable Unit<?> parsedUnit;
+    public transient @Nullable Unit<?> parsedUnit; // Gson cannot deserialize a Unit, so it must not be persisted
 
-    public static SchemaDp fromRemoteSchema(Gson gson, DeviceSchema.Description function) {
+    public static List<SchemaDp> fromRemoteSchema(Gson gson, DeviceSchema schema) {
+        List<SchemaDp> schemaDps = new ArrayList<>();
+        schema.functions.forEach(description -> addUniqueSchemaDp(gson, description, schemaDps, Boolean.FALSE));
+        schema.status.forEach(description -> addUniqueSchemaDp(gson, description, schemaDps, Boolean.TRUE));
+        return schemaDps;
+    }
+
+    private static void addUniqueSchemaDp(Gson gson, DeviceSchema.Description description, List<SchemaDp> schemaDps,
+            Boolean readOnly) {
+        if (description.dp_id == 0 || schemaDps.stream().anyMatch(schemaDp -> schemaDp.id == description.dp_id)) {
+            // dp is missing or already present, skip it
+            return;
+        }
+        // some devices report the same function code for different dps
+        // we add an index only if this is the case
+        String originalCode = description.code.replace("_v2", "");
+        description.code = originalCode;
+        int index = 1;
+        while (schemaDps.stream().anyMatch(schemaDp -> schemaDp.code.equals(description.code))) {
+            description.code = originalCode + "_" + index++;
+        }
+
+        schemaDps.add(fromRemoteSchema(gson, description, readOnly));
+    }
+
+    public static SchemaDp fromRemoteSchema(Gson gson, DeviceSchema.Description function, Boolean readOnly) {
         SchemaDp schemaDp = new SchemaDp();
         schemaDp.code = function.code.replace("_v2", "");
         schemaDp.id = function.dp_id;
         schemaDp.type = REMOTE_LOCAL_TYPE_MAP.getOrDefault(function.type, "raw"); // fallback to raw
+        schemaDp.readOnly = readOnly;
 
         if ("enum".equalsIgnoreCase(schemaDp.type) && function.values.contains("range")) {
             schemaDp.range = Objects.requireNonNull(
@@ -65,8 +97,10 @@ public class SchemaDp {
                     gson.fromJson(function.values.replaceAll("\\\\", ""), DeviceSchema.NumericRange.class));
             schemaDp.min = numericRange.min;
             schemaDp.max = numericRange.max;
+            schemaDp.step = numericRange.step;
 
-            if (numericRange.scale == 1 && numericRange.min == 0 && numericRange.max == 1 && numericRange.step == 1) {
+            if (numericRange.scale == 1 && numericRange.min == 0 && numericRange.max == 1
+                    && numericRange.step.equals(BigDecimal.ONE)) {
                 LoggerFactory.getLogger(SchemaDp.class).warn("Ignoring scale=1 when min=0, max=1, step=1 for {}",
                         schemaDp.code);
             } else {

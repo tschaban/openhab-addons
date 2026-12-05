@@ -22,10 +22,10 @@ While cloud mode is theoretically possible, it is not supported by the addon dev
    }
    ```
 
-* `00ABCDEFG123456` → Serial number
-* `12345678` → Access code
+   - `00ABCDEFG123456` → Serial number
+   - `12345678` → Access code
 
-2. **Enter the details in openHAB**
+1. **Enter the details in openHAB**
 
    - **Serial number** → Enter the serial number from the config file
    - **Access code** → Enter the access code from the config file
@@ -50,27 +50,31 @@ Use this value as the `username` in the configuration (advanced field) with the 
 
 To obtain an access token, you can use the `requestLoginCode` and `requestAccessCode` actions available on the printer thing.
 
-1.  **Request Login Code**: Use the `requestLoginCode` action with your Bambu Lab username (email) and password. This will send a 6-digit verification code to your email address.
-    ![Request Login Code](docs/RequestLoginCode.png)
-2.  **Request Access Code**: Once you receive the verification code, use the `requestAccessCode` action with your Bambu Lab username (email) and the received 6-digit code. This will retrieve the access token and automatically update the printer thing's configuration with the new `accessCode` and set the `hostname` to `us.mqtt.bambulab.com`.
-    ![Request Access Code](docs/RequestAccessCode.png)
+1. **Request Login Code**: Use the `requestLoginCode` action with your Bambu Lab username (email) and password. This will send a 6-digit verification code to your email address.
+    ![Request Login Code](doc/RequestLoginCode.png)
+1. **Request Access Code**: Once you receive the verification code, use the `requestAccessCode` action with your Bambu Lab username (email) and the received 6-digit code. This will retrieve the access token and automatically update the printer thing's configuration with the new `accessCode` and set the `hostname` to `us.mqtt.bambulab.com`.
+    ![Request Access Code](doc/RequestAccessCode.png)
 
 Alternatively, you can use the `bambu.sh` script as described below:
 
 To obtain an access token, you can use the provided `bambu.sh` script. This script simplifies the process of logging in and retrieving your access token.
 
 Make the script executable:
+
 ```shell
 chmod +x bambu.sh
 ```
 
 Then, run the script and follow the prompts:
+
 ```shell
 ./bambu.sh
 ```
+
 The script will ask for your email, password, and the verification code sent to your email.
 
 Alternatively, you can provide your credentials as command-line arguments:
+
 ```shell
 ./bambu.sh -e "you@email.io" -p "superduperpassword123"
 ```
@@ -78,6 +82,7 @@ Alternatively, you can provide your credentials as command-line arguments:
 The script will output your access token, which you can then use as the `accessCode` parameter in your thing configuration.
 
 For more options, like quiet mode for automation, use the help flag:
+
 ```shell
 ./bambu.sh --help
 ```
@@ -103,6 +108,7 @@ Use `us.mqtt.bambulab.com` as the hostname.
 | `username`          | N/A    | Text    | No       | `bblp` for local mode or your Bambu Lab user (starting with `u_`). (Advanced)                                                                                                                                                                   |
 | `reconnectTime`     | MQTT   | Integer | No       | Time in seconds to wait before reconnect. (Advanced)                                                                                                                                                                                            |
 | `reconnectMax`      | MQTT   | Integer | No       | Max times to try reconnections. (Advanced)                                                                                                                                                                                                      |
+| `pushAllOnConnect`  | MQTT   | Boolean | No       | Request the full report ([`pushall`](https://github.com/Doridian/OpenBambuAPI/blob/main/mqtt.md#pushingpushall)) on connect, default `true`. Set `false` for a printer that refuses unsigned commands and shows "MQTT command verification failed" on its screen (e.g. P2S) - it sends its full report by itself. (Advanced) |
 | `scheme`            | MQTT   | Text    | No       | URI scheme. (Advanced)                                                                                                                                                                                                                          |
 | `port`              | MQTT   | Integer | No       | URI port. (Advanced)                                                                                                                                                                                                                            |
 | `cameraPort`        | Camera | Integer | No       | Camera server port. (Advanced)                                                                                                                                                                                                                  |

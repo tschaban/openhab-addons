@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2025 Contributors to the openHAB project
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -38,7 +38,7 @@ import org.slf4j.LoggerFactory;
 /**
  * The {@link OndiloBridge} handles OAuth2 authentication for Ondilo API.
  *
- * @author MikeTheTux - Initial contribution
+ * @author Michael Weger - Initial contribution
  */
 @NonNullByDefault
 public class OndiloBridge {
@@ -111,15 +111,15 @@ public class OndiloBridge {
                 if (pools != null && !(pools.length == 0)) {
                     logger.trace("Polled {} Ondilo ICOs", pools.length);
                     // Poll last measures and recommendations for each pool
-                    Instant lastValueTime = null;
+                    Instant earliestValueTime = null;
                     for (Pool pool : pools) {
                         Instant valueTime = pollOndiloICO(pool.id);
-                        if (lastValueTime == null || (valueTime != null && valueTime.isBefore(lastValueTime))) {
-                            lastValueTime = valueTime;
+                        if (valueTime != null && (earliestValueTime == null || valueTime.isBefore(earliestValueTime))) {
+                            earliestValueTime = valueTime;
                         }
                     }
-                    if (lastValueTime != null) {
-                        adaptPollingToValueTime(lastValueTime, refreshInterval);
+                    if (earliestValueTime != null) {
+                        adaptPollingToValueTime(earliestValueTime, refreshInterval);
                     }
                 } else {
                     logger.warn("No Ondilo ICO found or failed to parse JSON response");
@@ -134,10 +134,10 @@ public class OndiloBridge {
         }
     }
 
-    private void adaptPollingToValueTime(Instant lastValueTime, int refreshInterval) {
+    private void adaptPollingToValueTime(Instant earliestValueTime, int refreshInterval) {
         // Adjusting the polling reduces the delay when new measures get available, without polling too frequently and
         // hitting API rate limits.
-        Instant nextValueTime = lastValueTime.plus(TARGET_REFRESH_INTERVAL);
+        Instant nextValueTime = earliestValueTime.plus(TARGET_REFRESH_INTERVAL);
         Instant now = Instant.now();
         Instant scheduledTime = now.plusSeconds(refreshInterval);
         if (nextValueTime.isBefore(scheduledTime)) {
@@ -157,29 +157,29 @@ public class OndiloBridge {
     public @Nullable Instant pollOndiloICO(int id) {
         OndiloHandler ondiloHandler = getOndiloHandlerForPool(id);
         OndiloApiClient apiClient = this.apiClient;
-        Instant lastValueTime = null;
+        Instant earliestValueTime = null;
         if (ondiloHandler != null && apiClient != null) {
             LastMeasure[] lastMeasures = apiClient.request("GET", "/pools/" + id
                     + "/lastmeasures?types[]=temperature&types[]=ph&types[]=orp&types[]=salt&types[]=tds&types[]=battery&types[]=rssi",
                     LastMeasure[].class);
 
-            if (lastMeasures == null || lastMeasures.length == 0) {
+            if (lastMeasures == null) {
+                // Request failed; keep the last known measures instead of erasing valid state
+                logger.debug("Failed to retrieve lastMeasures for Ondilo ICO with ID: {}", id);
+            } else if (lastMeasures.length == 0) {
                 logger.warn("No lastMeasures available for Ondilo ICO with ID: {}", id);
                 ondiloHandler.clearLastMeasuresChannels();
             } else {
-                for (LastMeasure lastMeasure : lastMeasures) {
-                    logger.trace("LastMeasure: type={}, value={}", lastMeasure.dataType, lastMeasure.value);
-                    Instant valueTime = ondiloHandler.updateLastMeasuresChannels(lastMeasure);
-                    if (lastValueTime == null || valueTime.isBefore(lastValueTime)) {
-                        lastValueTime = valueTime;
-                    }
-                }
+                earliestValueTime = ondiloHandler.updateLastMeasuresChannels(lastMeasures);
             }
 
             Recommendation[] recommendations = apiClient.request("GET", "/pools/" + id + "/recommendations",
                     Recommendation[].class);
 
-            if (recommendations == null || recommendations.length == 0) {
+            if (recommendations == null) {
+                // Request failed; keep the last known recommendation instead of erasing valid state
+                logger.debug("Failed to retrieve recommendations for Ondilo ICO with ID: {}", id);
+            } else if (recommendations.length == 0) {
                 logger.trace("No Recommendations available for Ondilo ICO with ID: {}", id);
                 ondiloHandler.clearRecommendationChannels();
             } else {
@@ -216,7 +216,7 @@ public class OndiloBridge {
         } else {
             logger.debug("No OndiloHandler found for Ondilo ICO with ID: {}", id);
         }
-        return lastValueTime;
+        return earliestValueTime;
     }
 
     public void validateRecommendation(int poolId, int recommendationId) {
